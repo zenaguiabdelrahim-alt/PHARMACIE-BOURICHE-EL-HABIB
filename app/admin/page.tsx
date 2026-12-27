@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type { Product } from "../../lib/types";
+import type { Product } from "@/lib/types";
 
 const ADMIN = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || "").toLowerCase();
 
@@ -54,6 +54,7 @@ export default function Admin() {
 
   async function login(e: any) {
     e.preventDefault();
+    setMsg("");
 
     const { error } = await sb.auth.signInWithPassword({
       email: e.currentTarget.email.value,
@@ -61,7 +62,7 @@ export default function Admin() {
     });
 
     if (error) setMsg(error.message);
-    else load();
+    else await load();
   }
 
   async function save(e: any) {
@@ -84,14 +85,14 @@ export default function Admin() {
       image_url = sb.storage.from("product-images").getPublicUrl(path).data.publicUrl;
     }
 
-    const data = {
+    const data: any = {
       ...form,
       price: Number(form.price),
       image_url,
       active: true,
     };
 
-    delete (data as any).id;
+    delete data.id;
 
     const result = edit
       ? await sb.from("products").update(data).eq("id", edit)
@@ -106,7 +107,7 @@ export default function Admin() {
     setEdit(null);
     setFile(null);
     setMsg("Saved successfully");
-    load();
+    await load();
   }
 
   async function remove(id: string) {
@@ -114,13 +115,13 @@ export default function Admin() {
 
     const { error } = await sb.from("products").delete().eq("id", id);
     setMsg(error?.message || "Deleted");
-    load();
+    await load();
   }
 
   async function status(id: string, status: string) {
     const { error } = await sb.from("orders").update({ status }).eq("id", id);
     if (error) setMsg(error.message);
-    load();
+    await load();
   }
 
   if (!user) {
@@ -129,7 +130,9 @@ export default function Admin() {
         <a href="/">← Store</a>
         <div className="admin-card">
           <h1>Administrator login</h1>
-          <p className="muted">Sign in with the authorized pharmacy administrator account.</p>
+          <p className="muted">
+            Sign in with the authorized pharmacy administrator account.
+          </p>
 
           <form onSubmit={login}>
             <p>
@@ -148,8 +151,8 @@ export default function Admin() {
           {msg && <p>{msg}</p>}
 
           <p className="notice">
-            Create the admin user in Supabase Authentication first, using the authorized email.
-            Do not place an admin password in website code.
+            Create the admin user in Supabase Authentication first, using the
+            authorized email. Do not place an admin password in website code.
           </p>
         </div>
       </main>
@@ -210,7 +213,9 @@ export default function Admin() {
                   required={["name_fr", "name_ar", "price", "category"].includes(k)}
                   type={k === "price" ? "number" : "text"}
                   value={form[k]}
-                  onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, [k]: e.target.value })
+                  }
                 />
               </label>
             ))}
