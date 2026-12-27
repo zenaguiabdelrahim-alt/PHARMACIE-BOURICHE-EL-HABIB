@@ -1,9 +1,22 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+
 const ADMIN = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || "").toLowerCase();
+
+type Product = {
+  id: string;
+  name_ar: string;
+  name_fr: string;
+  description_ar: string;
+  description_fr: string;
+  price: number;
+  category: string;
+  image_url: string | null;
+  active: boolean;
+};
 
 const empty = {
   name_ar: "",
@@ -17,7 +30,6 @@ const empty = {
 
 export default function Admin() {
   const sb = createClient();
-  const router = useRouter();
 
   const [user, setUser] = useState<any>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -26,298 +38,532 @@ export default function Admin() {
   const [edit, setEdit] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState("");
-
-  async function load() {
-    const { data: { user } } = await sb.auth.getUser();
-    setUser(user);
-
-    if (user?.email?.toLowerCase() !== ADMIN) {
-      setProducts([]);
-      return;
-    }
-
-    const [p, o] = await Promise.all([
-      sb.from("products").select("*").order("created_at", { ascending: false }),
-      sb.from("orders").select("*").order("created_at", { ascending: false }).limit(100),
-    ]);
-
-    setProducts((p.data || []) as Product[]);
-    setOrders(o.data || []);
-  }
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState("products");
 
   useEffect(() => {
     load();
   }, []);
 
-  async function login(e: any) {
-    e.preventDefault();
-    setMsg("");
+  async function load() {
+    setLoading(true);
 
-    const { error } = await sb.auth.signInWithPassword({
-      email: e.currentTarget.email.value,
-      password: e.currentTarget.password.value,
-    });
+    const { data: auth } = await sb.auth.getUser();
+    const currentUser = auth.user;
+    setUser(currentUser);
 
-    if (error) setMsg(error.message);
-    else await load();
-  }
-
-  async function save(e: any) {
-    e.preventDefault();
-    setMsg("");
-
-    if (user?.email?.toLowerCase() !== ADMIN) return;
-
-    let image_url = form.image_url;
-
-    if (file) {
-      const path = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
-      const up = await sb.storage.from("product-images").upload(path, file, { upsert: true });
-
-      if (up.error) {
-        setMsg(up.error.message);
-        return;
-      }
-
-      image_url = sb.storage.from("product-images").getPublicUrl(path).data.publicUrl;
-    }
-
-    const data: any = {
-      ...form,
-      price: Number(form.price),
-      image_url,
-      active: true,
-    };
-
-    delete data.id;
-
-    const result = edit
-      ? await sb.from("products").update(data).eq("id", edit)
-      : await sb.from("products").insert(data);
-
-    if (result.error) {
-      setMsg(result.error.message);
+    if (!currentUser || currentUser.email?.toLowerCase() !== ADMIN) {
+      setProducts([]);
+      setOrders([]);
+      setLoading(false);
       return;
     }
 
-    setForm(empty);
-    setEdit(null);
-    setFile(null);
-    setMsg("Saved successfully");
+    const { data: p, error: pe } = await sb
+      .from("products")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (pe) setMsg("Erreur produits: " + pe.message);
+    else setProducts((p || []) as Product[]);
+
+    const { data: o, error: oe } = await sb
+      .from("orders")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (oe) setMsg("Erreur commandes: " + oe.message);
+    else setOrders(o || []);
+
+    setLoading(false);
+  }
+
+  async function login(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const email = String(formData.get("email") || "");
+    const password = String(formData.get("password") || "");
+
+    setMsg("Connexion...");
+
+    const { error } = await sb.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      setMsg("Erreur: " + error.message);
+      return;
+    }
+
     await load();
   }
 
-  async function remove(id: string) {
-    if (!confirm("Delete this product?")) return;
+  async function logout() {
+    await sb.auth.signOut();
+    setUser(null);
+    setProducts([]);
+    setOrders([]);
+  }
+
+  function changeField(name: string, value: string) {
+    setForm((old: any) => ({ ...old, [name]: value }));
+  }
+
+  async function uploadImage() {
+    if (!file) return form.image_url || null;
+
+    const extension = file.name.split(".").pop() || "jpg";
+    const fileName = `${Date.now()}.${extension}`;
+
+    const { error } = await sb.storage
+      .from("product-images")
+      .upload(fileName, file, { upsert: true });
+
+    if (error) throw error;
+
+    const { data } = sb.storage
+      .from("product-images")
+      .getPublicUrl(fileName);
+
+    return data.publicUrl;
+  }
+
+  async function saveProduct(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setMsg("Enregistrement...");
+
+    try {
+      const image_url = await uploadImage();
+
+      const payload = {
+        name_ar: form.name_ar,
+        name_fr: form.name_fr,
+        description_ar: form.description_ar || null,
+        description_fr: form.description_fr || null,
+        price: Number(form.price),
+        category: form.category,
+        image_url,
+        active: true,
+      };
+
+      if (!payload.name_ar || !payload.name_fr || !payload.price) {
+        setMsg("Remplissez les champs obligatoires.");
+        return;
+      }
+
+      const result = edit
+        ? await sb.from("products").update(payload).eq("id", edit)
+        : await sb.from("products").insert(payload);
+
+      if (result.error) throw result.error;
+
+      setForm(empty);
+      setEdit(null);
+      setFile(null);
+      setMsg("Produit enregistré avec succès.");
+      await load();
+    } catch (error: any) {
+      setMsg("Erreur: " + error.message);
+    }
+  }
+
+  function startEdit(product: Product) {
+    setEdit(product.id);
+    setForm({
+      name_ar: product.name_ar || "",
+      name_fr: product.name_fr || "",
+      description_ar: product.description_ar || "",
+      description_fr: product.description_fr || "",
+      price: String(product.price ?? ""),
+      category: product.category || "Parapharmacie",
+      image_url: product.image_url || "",
+    });
+    setFile(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function deleteProduct(id: string) {
+    if (!confirm("Supprimer ce produit ?")) return;
 
     const { error } = await sb.from("products").delete().eq("id", id);
-    setMsg(error?.message || "Deleted");
-    await load();
+
+    if (error) setMsg("Erreur: " + error.message);
+    else {
+      setMsg("Produit supprimé.");
+      await load();
+    }
   }
 
-  async function status(id: string, status: string) {
-    const { error } = await sb.from("orders").update({ status }).eq("id", id);
-    if (error) setMsg(error.message);
-    await load();
+  async function toggleProduct(product: Product) {
+    const { error } = await sb
+      .from("products")
+      .update({ active: !product.active })
+      .eq("id", product.id);
+
+    if (error) setMsg("Erreur: " + error.message);
+    else await load();
+  }
+
+  async function updateOrder(id: string, status: string) {
+    const { error } = await sb
+      .from("orders")
+      .update({ status })
+      .eq("id", id);
+
+    if (error) setMsg("Erreur: " + error.message);
+    else {
+      setMsg("Commande mise à jour.");
+      await load();
+    }
+  }
+
+  if (loading) {
+    return <main style={styles.center}>Chargement...</main>;
   }
 
   if (!user) {
     return (
-      <main className="admin">
-        <a href="/">← Store</a>
-        <div className="admin-card">
-          <h1>Administrator login</h1>
-          <p className="muted">
-            Sign in with the authorized pharmacy administrator account.
-          </p>
-
-          <form onSubmit={login}>
-            <p>
-              <label>Email</label>
-              <input name="email" type="email" defaultValue={ADMIN} required />
-            </p>
-
-            <p>
-              <label>Password</label>
-              <input name="password" type="password" required />
-            </p>
-
-            <button className="btn">Sign in</button>
-          </form>
-
-          {msg && <p>{msg}</p>}
-
-          <p className="notice">
-            Create the admin user in Supabase Authentication first, using the
-            authorized email. Do not place an admin password in website code.
-          </p>
-        </div>
+      <main style={styles.page}>
+        <form onSubmit={login} style={styles.login}>
+          <h1>PHARMACIE BOURICHE EL-HABIB</h1>
+          <h2>Administration</h2>
+          <input
+            name="email"
+            type="email"
+            placeholder="Email"
+            required
+            style={styles.input}
+          />
+          <input
+            name="password"
+            type="password"
+            placeholder="Mot de passe"
+            required
+            style={styles.input}
+          />
+          <button style={styles.primary}>Se connecter</button>
+          <p>{msg}</p>
+        </form>
       </main>
     );
   }
 
   if (user.email?.toLowerCase() !== ADMIN) {
     return (
-      <main className="admin">
-        <h2>Access denied</h2>
-        <button
-          className="btn"
-          onClick={() => sb.auth.signOut().then(() => router.refresh())}
-        >
-          Sign out
-        </button>
+      <main style={styles.center}>
+        <h2>Accès non autorisé</h2>
+        <button style={styles.primary} onClick={logout}>Déconnexion</button>
       </main>
     );
   }
 
   return (
-    <main className="admin">
-      <div className="row">
+    <main style={styles.page}>
+      <header style={styles.header}>
         <div>
-          <a href="/">← Store</a>
-          <h1>Admin dashboard</h1>
-          <p className="muted">{user.email}</p>
+          <h1>PHARMACIE BOURICHE EL-HABIB</h1>
+          <p>Administration - {user.email}</p>
         </div>
+        <button style={styles.danger} onClick={logout}>Déconnexion</button>
+      </header>
 
-        <button
-          className="btn light"
-          onClick={async () => {
-            await sb.auth.signOut();
-            router.refresh();
-          }}
-        >
-          Sign out
+      <nav style={styles.nav}>
+        <button style={styles.navButton} onClick={() => setTab("products")}>
+          Produits
         </button>
-      </div>
+        <button style={styles.navButton} onClick={() => setTab("orders")}>
+          Commandes ({orders.length})
+        </button>
+      </nav>
 
-      <div className="admin-card">
-        <h2>{edit ? "Edit product" : "Add product"}</h2>
+      {msg && <p style={styles.message}>{msg}</p>}
 
-        <form onSubmit={save}>
-          <div className="admin-grid">
-            {[
-              ["name_fr", "Product name (French)"],
-              ["name_ar", "اسم المنتج (عربي)"],
-              ["description_fr", "Description (French)"],
-              ["description_ar", "الوصف (عربي)"],
-              ["price", "Price (DA)"],
-              ["category", "Category"],
-              ["image_url", "Image URL (optional)"],
-            ].map(([k, l]) => (
-              <label key={k}>
-                {l}
-                <input
-                  required={["name_fr", "name_ar", "price", "category"].includes(k)}
-                  type={k === "price" ? "number" : "text"}
-                  value={form[k]}
-                  onChange={(e) =>
-                    setForm({ ...form, [k]: e.target.value })
-                  }
-                />
-              </label>
-            ))}
-          </div>
+      {tab === "products" && (
+        <>
+          <section style={styles.card}>
+            <h2>{edit ? "Modifier le produit" : "Ajouter un produit"}</h2>
 
-          <p>
-            <label>
-              Upload product image
+            <form onSubmit={saveProduct}>
+              <label>Nom en arabe</label>
+              <input
+                value={form.name_ar}
+                onChange={(e) => changeField("name_ar", e.target.value)}
+                required
+                style={styles.input}
+              />
+
+              <label>Nom en français</label>
+              <input
+                value={form.name_fr}
+                onChange={(e) => changeField("name_fr", e.target.value)}
+                required
+                style={styles.input}
+              />
+
+              <label>Description arabe</label>
+              <textarea
+                value={form.description_ar}
+                onChange={(e) => changeField("description_ar", e.target.value)}
+                style={styles.input}
+              />
+
+              <label>Description française</label>
+              <textarea
+                value={form.description_fr}
+                onChange={(e) => changeField("description_fr", e.target.value)}
+                style={styles.input}
+              />
+
+              <label>Prix (DA)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.price}
+                onChange={(e) => changeField("price", e.target.value)}
+                required
+                style={styles.input}
+              />
+
+              <label>Catégorie</label>
+              <select
+                value={form.category}
+                onChange={(e) => changeField("category", e.target.value)}
+                style={styles.input}
+              >
+                <option>Parapharmacie</option>
+                <option>Hygiène</option>
+                <option>Beauté</option>
+                <option>Bébé</option>
+                <option>Soins</option>
+                <option>Autres</option>
+              </select>
+
+              <label>Image du produit</label>
               <input
                 type="file"
                 accept="image/*"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
+                style={styles.input}
               />
-            </label>
-          </p>
 
-          <button className="btn">Save product</button>
+              {form.image_url && (
+                <img
+                  src={form.image_url}
+                  alt="Produit"
+                  style={{ width: 120, height: 120, objectFit: "contain" }}
+                />
+              )}
 
-          {edit && (
-            <button
-              type="button"
-              className="btn light"
-              onClick={() => {
-                setEdit(null);
-                setForm(empty);
-                setFile(null);
-              }}
-            >
-              Cancel
-            </button>
-          )}
-        </form>
-
-        {msg && <p>{msg}</p>}
-      </div>
-
-      <div className="admin-card">
-        <h2>Products ({products.length})</h2>
-
-        {products.map((p) => (
-          <div
-            className="row"
-            key={p.id}
-            style={{ padding: "10px 0", borderBottom: "1px solid #eee" }}
-          >
-            <span>{p.name_fr} · {p.price} DA</span>
-
-            <span>
-              <button
-                className="btn light"
-                onClick={() => {
-                  setEdit(p.id);
-                  setForm({
-                    ...p,
-                    price: String(p.price),
-                    description_ar: p.description_ar || "",
-                    description_fr: p.description_fr || "",
-                    image_url: p.image_url || "",
-                  });
-                }}
-              >
-                Edit
+              <button style={styles.primary} type="submit">
+                {edit ? "Enregistrer les modifications" : "Ajouter le produit"}
               </button>
 
-              <button className="btn" onClick={() => remove(p.id)}>
-                Delete
-              </button>
-            </span>
-          </div>
-        ))}
-      </div>
+              {edit && (
+                <button
+                  type="button"
+                  style={styles.secondary}
+                  onClick={() => {
+                    setEdit(null);
+                    setForm(empty);
+                    setFile(null);
+                  }}
+                >
+                  Annuler
+                </button>
+              )}
+            </form>
+          </section>
 
-      <div className="admin-card">
-        <h2>Customer orders ({orders.length})</h2>
+          <section style={styles.card}>
+            <h2>Liste des produits ({products.length})</h2>
 
-        {orders.map((o) => (
-          <div
-            key={o.id}
-            style={{ padding: "12px 0", borderBottom: "1px solid #eee" }}
-          >
-            <div className="row">
-              <b>{o.customer_name} · {o.total} DA</b>
+            {products.map((product) => (
+              <article key={product.id} style={styles.product}>
+                {product.image_url && (
+                  <img
+                    src={product.image_url}
+                    alt={product.name_fr}
+                    style={styles.productImage}
+                  />
+                )}
 
-              <select
-                value={o.status}
-                onChange={(e) => status(o.id, e.target.value)}
-              >
-                <option value="new">New</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="ready">Ready</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
+                <div style={{ flex: 1 }}>
+                  <strong>{product.name_fr}</strong>
+                  <p>{product.name_ar}</p>
+                  <p>{product.price} DA</p>
+                  <p>{product.active ? "Actif" : "Désactivé"}</p>
+                </div>
 
-            <small>
-              {o.phone} · {o.delivery_method} · {o.address || "—"}
-            </small>
+                <div style={styles.actions}>
+                  <button style={styles.secondary} onClick={() => startEdit(product)}>
+                    Modifier
+                  </button>
+                  <button style={styles.secondary} onClick={() => toggleProduct(product)}>
+                    {product.active ? "Désactiver" : "Activer"}
+                  </button>
+                  <button style={styles.danger} onClick={() => deleteProduct(product.id)}>
+                    Supprimer
+                  </button>
+                </div>
+              </article>
+            ))}
+          </section>
+        </>
+      )}
 
-            <pre style={{ whiteSpace: "pre-wrap" }}>
-              {JSON.stringify(o.items, null, 2)}
-            </pre>
-          </div>
-        ))}
-      </div>
+      {tab === "orders" && (
+        <section style={styles.card}>
+          <h2>Commandes ({orders.length})</h2>
+
+          {orders.length === 0 && <p>Aucune commande.</p>}
+
+          {orders.map((order) => (
+            <article key={order.id} style={styles.product}>
+              <div style={{ flex: 1 }}>
+                <strong>Commande #{order.id}</strong>
+                <p>Client: {order.customer_name || order.name || "—"}</p>
+                <p>Téléphone: {order.phone || "—"}</p>
+                <p>Adresse: {order.address || "—"}</p>
+                <p>Total: {order.total || order.total_price || "—"} DA</p>
+                <p>Statut: {order.status || "En attente"}</p>
+                <select
+                  value={order.status || "pending"}
+                  onChange={(e) => updateOrder(order.id, e.target.value)}
+                  style={styles.input}
+                >
+                  <option value="pending">En attente</option>
+                  <option value="confirmed">Confirmée</option>
+                  <option value="shipped">Expédiée</option>
+                  <option value="delivered">Livrée</option>
+                  <option value="cancelled">Annulée</option>
+                </select>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
     </main>
   );
 }
+
+const styles: Record<string, React.CSSProperties> = {
+  page: {
+    minHeight: "100vh",
+    padding: 20,
+    background: "#f5f5f0",
+    color: "#17251c",
+    fontFamily: "Arial, sans-serif",
+  },
+  center: {
+    minHeight: "100vh",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 12,
+    background: "#123d2b",
+    color: "white",
+    padding: 20,
+    borderRadius: 12,
+  },
+  nav: {
+    display: "flex",
+    gap: 10,
+    margin: "20px 0",
+    flexWrap: "wrap",
+  },
+  navButton: {
+    padding: "12px 20px",
+    background: "#d6b45a",
+    border: 0,
+    borderRadius: 8,
+    cursor: "pointer",
+    fontWeight: "bold",
+  },
+  card: {
+    background: "white",
+    padding: 20,
+    marginBottom: 20,
+    borderRadius: 12,
+    boxShadow: "0 2px 10px #00000012",
+  },
+  login: {
+    width: "100%",
+    maxWidth: 420,
+    display: "flex",
+    flexDirection: "column",
+    gap: 12,
+    background: "white",
+    padding: 25,
+    borderRadius: 12,
+    color: "#17251c",
+  },
+  input: {
+    width: "100%",
+    padding: 12,
+    margin: "7px 0 15px",
+    border: "1px solid #ccc",
+    borderRadius: 7,
+    boxSizing: "border-box",
+    background: "white",
+    color: "#17251c",
+  },
+  primary: {
+    padding: 13,
+    background: "#174d35",
+    color: "white",
+    border: 0,
+    borderRadius: 8,
+    cursor: "pointer",
+    marginTop: 10,
+  },
+  secondary: {
+    padding: 10,
+    background: "#e8dfc7",
+    color: "#17251c",
+    border: 0,
+    borderRadius: 7,
+    cursor: "pointer",
+  },
+  danger: {
+    padding: 10,
+    background: "#a83232",
+    color: "white",
+    border: 0,
+    borderRadius: 7,
+    cursor: "pointer",
+  },
+  message: {
+    padding: 12,
+    background: "#fff4ce",
+    borderRadius: 8,
+  },
+  product: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 15,
+    padding: 15,
+    borderBottom: "1px solid #ddd",
+  },
+  productImage: {
+    width: 90,
+    height: 90,
+    objectFit: "contain",
+    borderRadius: 8,
+  },
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 7,
+  },
+};
