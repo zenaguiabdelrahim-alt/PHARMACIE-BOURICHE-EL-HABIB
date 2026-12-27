@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
@@ -17,8 +17,12 @@ type Product = {
   active: boolean;
 };
 
+const PHONE = "213655221965";
+
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("Tous");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -33,7 +37,7 @@ export default function ProductsPage() {
         .order("created_at", { ascending: false });
 
       if (error) {
-        setError("Erreur: " + error.message);
+        setError(error.message);
       } else {
         setProducts((data || []) as Product[]);
       }
@@ -44,42 +48,92 @@ export default function ProductsPage() {
     loadProducts();
   }, []);
 
+  const categories = useMemo(
+    () => ["Tous", ...Array.from(new Set(products.map(p => p.category).filter(Boolean)))],
+    [products]
+  );
+
+  const filtered = products.filter(product => {
+    const term = search.trim().toLowerCase();
+
+    const matchesSearch =
+      !term ||
+      product.name_fr.toLowerCase().includes(term) ||
+      product.name_ar.includes(search.trim()) ||
+      (product.description_fr || "").toLowerCase().includes(term);
+
+    const matchesCategory =
+      category === "Tous" || product.category === category;
+
+    return matchesSearch && matchesCategory;
+  });
+
+  function whatsapp(product: Product) {
+    const message = `Bonjour, je souhaite avoir des informations sur ${product.name_fr} (${product.name_ar}), prix: ${product.price} DA.`;
+    window.open(
+      `https://wa.me/${PHONE}?text=${encodeURIComponent(message)}`,
+      "_blank"
+    );
+  }
+
   return (
     <main style={styles.page}>
       <header style={styles.header}>
+        <div style={styles.logo}>✚</div>
         <h1>PHARMACIE BOURICHE EL-HABIB</h1>
-        <p>صيدلية بوريش الحبيب</p>
+        <h2>صيدلية بوريش الحبيب</h2>
         <p>Sidi Larbi – Sabra – Tlemcen</p>
-
         <Link href="/" style={styles.home}>
-          Accueil / الصفحة الرئيسية
+          Accueil / الرئيسية
         </Link>
       </header>
 
-      <h2 style={styles.title}>
-        Nos produits / منتجاتنا
-      </h2>
+      <section style={styles.intro}>
+        <h2>Découvrez nos produits</h2>
+        <p>اكتشفوا منتجاتنا للعناية والصحة والجمال</p>
+      </section>
+
+      <section style={styles.searchArea}>
+        <input
+          type="search"
+          placeholder="Rechercher un produit / ابحث عن منتج..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={styles.search}
+        />
+
+        <div style={styles.categories}>
+          {categories.map(item => (
+            <button
+              key={item}
+              onClick={() => setCategory(item)}
+              style={{
+                ...styles.categoryButton,
+                ...(category === item ? styles.selected : {}),
+              }}
+            >
+              {item === "Tous" ? "Tous / الكل" : item}
+            </button>
+          ))}
+        </div>
+      </section>
 
       {loading && (
-        <p style={styles.message}>
-          Chargement... / جاري التحميل...
-        </p>
+        <p style={styles.message}>Chargement des produits...</p>
       )}
 
       {error && (
-        <p style={styles.error}>{error}</p>
+        <p style={styles.error}>Erreur: {error}</p>
       )}
 
-      {!loading && !error && products.length === 0 && (
+      {!loading && !error && filtered.length === 0 && (
         <p style={styles.message}>
-          Aucun produit disponible actuellement.
-          <br />
-          لا توجد منتجات متاحة حالياً.
+          Aucun produit trouvé / لم يتم العثور على منتجات
         </p>
       )}
 
       <section style={styles.grid}>
-        {products.map((product) => (
+        {filtered.map(product => (
           <article key={product.id} style={styles.card}>
             {product.image_url ? (
               <img
@@ -88,12 +142,12 @@ export default function ProductsPage() {
                 style={styles.image}
               />
             ) : (
-              <div style={styles.noImage}>
-                PHARMACIE
-              </div>
+              <div style={styles.noImage}>PHARMACIE</div>
             )}
 
             <div style={styles.details}>
+              <span style={styles.tag}>{product.category}</span>
+
               <h3>{product.name_fr}</h3>
               <h3 dir="rtl">{product.name_ar}</h3>
 
@@ -105,21 +159,28 @@ export default function ProductsPage() {
                 <p dir="rtl">{product.description_ar}</p>
               )}
 
-              <p style={styles.category}>
-                {product.category}
-              </p>
-
               <strong style={styles.price}>
                 {product.price} DA
               </strong>
+
+              <button
+                onClick={() => whatsapp(product)}
+                style={styles.whatsapp}
+              >
+                WhatsApp - Demander des informations
+              </button>
             </div>
           </article>
         ))}
       </section>
 
       <footer style={styles.footer}>
-        PHARMACIE BOURICHE EL-HABIB
+        <h3>PHARMACIE BOURICHE EL-HABIB</h3>
+        <p>Sidi Larbi – Sabra – Tlemcen</p>
         <p>Téléphone : 0655221965</p>
+        <Link href="/" style={styles.footerLink}>
+          Retour à l'accueil
+        </Link>
       </footer>
     </main>
   );
@@ -128,51 +189,88 @@ export default function ProductsPage() {
 const styles: Record<string, React.CSSProperties> = {
   page: {
     minHeight: "100vh",
-    padding: 20,
     background: "#f8f7f2",
     color: "#173c32",
     fontFamily: "Arial, sans-serif",
   },
   header: {
-    textAlign: "center",
     background: "#173c32",
     color: "white",
-    padding: 25,
-    borderRadius: 14,
+    textAlign: "center",
+    padding: "30px 15px",
+  },
+  logo: {
+    fontSize: 35,
+    color: "#d5b45b",
+  },
+  intro: {
+    textAlign: "center",
+    padding: "20px 10px",
   },
   home: {
     display: "inline-block",
     marginTop: 12,
-    color: "#173c32",
     background: "#d5b45b",
+    color: "#173c32",
     padding: "10px 18px",
     borderRadius: 8,
     textDecoration: "none",
     fontWeight: "bold",
   },
-  title: {
-    textAlign: "center",
-    margin: "30px 0",
+  searchArea: {
+    maxWidth: 1100,
+    margin: "auto",
+    padding: 15,
+  },
+  search: {
+    width: "100%",
+    padding: 15,
+    border: "1px solid #ccc",
+    borderRadius: 10,
+    fontSize: 16,
+    boxSizing: "border-box",
+    background: "white",
+    color: "#173c32",
+  },
+  categories: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 15,
+    justifyContent: "center",
+  },
+  categoryButton: {
+    border: "1px solid #d5b45b",
+    background: "white",
+    color: "#173c32",
+    padding: "9px 15px",
+    borderRadius: 20,
+    cursor: "pointer",
+  },
+  selected: {
+    background: "#173c32",
+    color: "white",
+    borderColor: "#173c32",
   },
   grid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
     gap: 18,
     maxWidth: 1100,
     margin: "auto",
+    padding: 15,
   },
   card: {
     background: "white",
-    borderRadius: 12,
+    borderRadius: 14,
     overflow: "hidden",
-    boxShadow: "0 2px 10px #00000012",
     border: "1px solid #e5e1d5",
+    boxShadow: "0 3px 12px #00000010",
   },
   image: {
     width: "100%",
     height: 210,
     objectFit: "contain",
-    background: "white",
     padding: 10,
     boxSizing: "border-box",
   },
@@ -182,20 +280,33 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     justifyContent: "center",
     background: "#eeeadd",
-    color: "#777",
   },
   details: {
     padding: 16,
   },
-  category: {
-    color: "#777",
-    fontSize: 13,
+  tag: {
+    display: "inline-block",
+    background: "#f1ead7",
+    color: "#173c32",
+    padding: "5px 10px",
+    borderRadius: 15,
+    fontSize: 12,
   },
   price: {
     display: "block",
     color: "#174d35",
-    fontSize: 20,
-    marginTop: 12,
+    fontSize: 21,
+    margin: "15px 0",
+  },
+  whatsapp: {
+    width: "100%",
+    padding: 12,
+    background: "#198754",
+    color: "white",
+    border: 0,
+    borderRadius: 8,
+    fontWeight: "bold",
+    cursor: "pointer",
   },
   message: {
     textAlign: "center",
@@ -204,11 +315,15 @@ const styles: Record<string, React.CSSProperties> = {
   error: {
     textAlign: "center",
     color: "red",
-    padding: 20,
   },
   footer: {
+    marginTop: 40,
+    padding: 25,
+    background: "#173c32",
+    color: "white",
     textAlign: "center",
-    marginTop: 45,
-    padding: 20,
+  },
+  footerLink: {
+    color: "#d5b45b",
   },
 };
