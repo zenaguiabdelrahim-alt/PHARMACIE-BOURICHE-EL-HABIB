@@ -25,15 +25,41 @@ type CartItem = {
 const PHONE = "213655221965";
 const CART_KEY = "bouriche_pharmacie_cart";
 
+const COMMUNES = [
+  "Tlemcen", "Sabra", "Mansourah", "Chetouane",
+  "Remchi", "Ghazaouet", "Maghnia", "Nedroma",
+  "Hennaya", "Sebdou", "Beni Snous", "Ouled Mimoun",
+  "Ain Fezza", "Bensekrane", "Fellaoucene", "Honaine",
+  "Souahlia", "Dar Yaghmouracene", "Msirda Fouaga",
+  "Bab El Assa", "Sidi Djillali", "Sidi Abdelli",
+  "Ain Tallout", "El Aricha", "El Bouihi",
+  "Beni Khellad", "Beni Ouarsous", "Beni Mester",
+  "Beni Bahdel", "Beni Smiel", "Bouhlou",
+  "Sidi Medjahed", "Ain Ghoraba", "Azails",
+  "Ouled Riyah", "Zenata", "Souani",
+  "Amieur", "Ain Kebira", "Dar Ben Abdellah",
+  "Sebaa Chioukh", "Sidi Senoussi", "El Fehoul",
+  "Marsa Ben M'hidi", "M'Cid", "Other"
+];
+
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [cartReady, setCartReady] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Tous");
-  const [showCart, setShowCart] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showCart, setShowCart] = useState(false);
+  const [checkout, setCheckout] = useState(false);
+  const [cartReady, setCartReady] = useState(false);
+
+  const [customer, setCustomer] = useState({
+    name: "",
+    phone: "",
+    commune: "",
+    address: "",
+    note: "",
+  });
 
   useEffect(() => {
     async function loadProducts() {
@@ -58,9 +84,7 @@ export default function ProductsPage() {
 
     try {
       const saved = localStorage.getItem(CART_KEY);
-      if (saved) {
-        setCart(JSON.parse(saved));
-      }
+      if (saved) setCart(JSON.parse(saved));
     } catch {
       setCart([]);
     }
@@ -105,14 +129,17 @@ export default function ProductsPage() {
   });
 
   const cartCount = cart.reduce(
-    (sum, item) => sum + item.quantity,
-    0
+    (sum, item) => sum + item.quantity, 0
   );
 
   const total = cart.reduce(
-    (sum, item) => sum + Number(item.product.price) * item.quantity,
-    0
+    (sum, item) =>
+      sum + Number(item.product.price) * item.quantity, 0
   );
+
+  function formatPrice(price: number) {
+    return Number(price).toLocaleString("fr-DZ") + " DA";
+  }
 
   function addToCart(product: Product) {
     setCart(previous => {
@@ -146,39 +173,68 @@ export default function ProductsPage() {
     );
   }
 
-  function removeFromCart(id: string) {
+  function removeItem(id: string) {
     setCart(previous =>
       previous.filter(item => item.product.id !== id)
     );
   }
 
-  function clearCart() {
-    setCart([]);
+  function updateCustomer(
+    field: keyof typeof customer,
+    value: string
+  ) {
+    setCustomer(previous => ({
+      ...previous,
+      [field]: value,
+    }));
   }
 
-  function formatPrice(price: number) {
-    return Number(price).toLocaleString("fr-DZ") + " DA";
-  }
+  function confirmOrder() {
+    if (!cart.length) {
+      alert("Votre panier est vide.");
+      return;
+    }
 
-  function orderWhatsApp() {
-    if (cart.length === 0) return;
+    if (
+      !customer.name.trim() ||
+      !customer.phone.trim() ||
+      !customer.commune ||
+      !customer.address.trim()
+    ) {
+      alert("Veuillez remplir tous les champs obligatoires.");
+      return;
+    }
 
-    const lines = cart.map(item =>
-      `- ${item.product.name_fr} / ${item.product.name_ar}\n` +
-      `  Quantité: ${item.quantity} x ${formatPrice(item.product.price)}`
+    const phone = customer.phone.replace(/[\s-]/g, "");
+
+    if (!/^(0[5-7]\d{8}|\+213[5-7]\d{8}|213[5-7]\d{8})$/.test(phone)) {
+      alert("Veuillez entrer un numéro de téléphone algérien valide.");
+      return;
+    }
+
+    const orderLines = cart.map(item =>
+      `• ${item.product.name_fr} (${item.product.name_ar})\n` +
+      `Quantité: ${item.quantity}\n` +
+      `Prix: ${formatPrice(item.product.price * item.quantity)}`
     );
 
     const message =
-      `Bonjour PHARMACIE BOURICHE EL-HABIB,\n\n` +
-      `Je souhaite commander les produits suivants:\n\n` +
-      lines.join("\n\n") +
-      `\n\nTOTAL: ${formatPrice(total)}` +
-      `\n\nMerci de confirmer ma commande.`;
+      `🛍️ NOUVELLE COMMANDE\n` +
+      `PHARMACIE BOURICHE EL-HABIB\n\n` +
+      `👤 CLIENT: ${customer.name}\n` +
+      `📞 TÉLÉPHONE: ${customer.phone}\n` +
+      `📍 COMMUNE: ${customer.commune}\n` +
+      `🏠 ADRESSE: ${customer.address}\n\n` +
+      `📦 PRODUITS:\n\n${orderLines.join("\n\n")}\n\n` +
+      `💰 TOTAL PRODUITS: ${formatPrice(total)}\n` +
+      `🚚 LIVRAISON: À CONFIRMER\n` +
+      `📝 NOTE: ${customer.note || "Aucune"}\n\n` +
+      `Merci de confirmer ma commande et les frais de livraison.`;
 
-    window.open(
-      `https://wa.me/${PHONE}?text=${encodeURIComponent(message)}`,
-      "_blank"
-    );
+    const url =
+      `https://wa.me/${PHONE}?text=${encodeURIComponent(message)}`;
+
+    window.open(url, "_blank");
   }
 
   return (
@@ -186,7 +242,7 @@ export default function ProductsPage() {
 
       <header style={styles.header}>
         <div style={styles.brand}>
-          <div style={styles.logo}>✚</div>
+          <span style={styles.logo}>✚</span>
           <div>
             <h1>PHARMACIE</h1>
             <h2>BOURICHE EL-HABIB</h2>
@@ -196,10 +252,7 @@ export default function ProductsPage() {
         </div>
 
         <div style={styles.headerActions}>
-          <Link href="/" style={styles.home}>
-            Accueil
-          </Link>
-
+          <Link href="/" style={styles.home}>Accueil</Link>
           <button
             onClick={() => setShowCart(!showCart)}
             style={styles.cartButton}
@@ -210,11 +263,13 @@ export default function ProductsPage() {
       </header>
 
       <section style={styles.hero}>
-        <span style={styles.heroLabel}>PHARMACIE BOURICHE EL-HABIB</span>
+        <p style={{ color: "#e5c979", letterSpacing: 2 }}>
+          BIENVENUE CHEZ NOUS
+        </p>
         <h2>Votre santé, notre priorité</h2>
         <h3>صحتكم أولويتنا</h3>
         <p>
-          Découvrez nos produits de beauté, de soins et de bien-être.
+          Découvrez nos produits de beauté, soins et bien-être.
         </p>
         <button
           style={styles.heroButton}
@@ -262,7 +317,10 @@ export default function ProductsPage() {
           <div style={styles.cartHeader}>
             <h2>🛒 Mon panier / سلتي</h2>
             <button
-              onClick={() => setShowCart(false)}
+              onClick={() => {
+                setShowCart(false);
+                setCheckout(false);
+              }}
               style={styles.closeButton}
             >
               ✕
@@ -270,9 +328,7 @@ export default function ProductsPage() {
           </div>
 
           {cart.length === 0 ? (
-            <p style={styles.message}>
-              Votre panier est vide / السلة فارغة
-            </p>
+            <p style={styles.message}>Votre panier est vide.</p>
           ) : (
             <>
               {cart.map(item => (
@@ -280,31 +336,27 @@ export default function ProductsPage() {
                   <div style={styles.cartProduct}>
                     <strong>{item.product.name_fr}</strong>
                     <span dir="rtl">{item.product.name_ar}</span>
-                    <span style={styles.price}>
-                      {formatPrice(item.product.price)}
-                    </span>
+                    <strong style={styles.price}>
+                      {formatPrice(item.product.price * item.quantity)}
+                    </strong>
                   </div>
 
                   <div style={styles.quantityControls}>
                     <button
                       onClick={() => changeQuantity(item.product.id, -1)}
                       style={styles.quantityButton}
-                    >
-                      −
-                    </button>
+                    >−</button>
 
                     <strong>{item.quantity}</strong>
 
                     <button
                       onClick={() => changeQuantity(item.product.id, 1)}
                       style={styles.quantityButton}
-                    >
-                      +
-                    </button>
+                    >+</button>
                   </div>
 
                   <button
-                    onClick={() => removeFromCart(item.product.id)}
+                    onClick={() => removeItem(item.product.id)}
                     style={styles.removeButton}
                   >
                     Supprimer
@@ -313,23 +365,119 @@ export default function ProductsPage() {
               ))}
 
               <div style={styles.total}>
-                <span>Total / المجموع</span>
+                <span>Total produits</span>
                 <strong>{formatPrice(total)}</strong>
               </div>
 
-              <button
-                onClick={orderWhatsApp}
-                style={styles.orderButton}
-              >
-                WhatsApp – Commander maintenant
-              </button>
+              <p style={styles.deliveryInfo}>
+                🚚 Livraison disponible dans les communes de la
+                wilaya de Tlemcen. Frais à confirmer.
+              </p>
 
-              <button
-                onClick={clearCart}
-                style={styles.clearButton}
-              >
-                Vider le panier
-              </button>
+              {!checkout ? (
+                <button
+                  onClick={() => setCheckout(true)}
+                  style={styles.orderButton}
+                >
+                  Continuer la commande →
+                </button>
+              ) : (
+                <div style={styles.form}>
+                  <h3>Informations de livraison</h3>
+                  <p dir="rtl">معلومات التوصيل</p>
+
+                  <label style={styles.label}>
+                    Nom et prénom *
+                  </label>
+                  <input
+                    style={styles.formInput}
+                    placeholder="Votre nom complet"
+                    value={customer.name}
+                    onChange={e =>
+                      updateCustomer("name", e.target.value)
+                    }
+                  />
+
+                  <label style={styles.label}>
+                    Téléphone *
+                  </label>
+                  <input
+                    style={styles.formInput}
+                    type="tel"
+                    placeholder="06XXXXXXXX"
+                    value={customer.phone}
+                    onChange={e =>
+                      updateCustomer("phone", e.target.value)
+                    }
+                  />
+
+                  <label style={styles.label}>
+                    Commune *
+                  </label>
+                  <select
+                    style={styles.formInput}
+                    value={customer.commune}
+                    onChange={e =>
+                      updateCustomer("commune", e.target.value)
+                    }
+                  >
+                    <option value="">Choisir votre commune</option>
+                    {COMMUNES.map(commune => (
+                      <option key={commune} value={commune}>
+                        {commune}
+                      </option>
+                    ))}
+                  </select>
+
+                  <label style={styles.label}>
+                    Adresse détaillée *
+                  </label>
+                  <textarea
+                    style={styles.formInput}
+                    placeholder="Quartier, rue, numéro..."
+                    value={customer.address}
+                    onChange={e =>
+                      updateCustomer("address", e.target.value)
+                    }
+                  />
+
+                  <label style={styles.label}>
+                    Notes supplémentaires
+                  </label>
+                  <textarea
+                    style={styles.formInput}
+                    placeholder="Informations complémentaires..."
+                    value={customer.note}
+                    onChange={e =>
+                      updateCustomer("note", e.target.value)
+                    }
+                  />
+
+                  <div style={styles.total}>
+                    <span>Total produits</span>
+                    <strong>{formatPrice(total)}</strong>
+                  </div>
+
+                  <p style={styles.deliveryInfo}>
+                    Les frais de livraison seront confirmés
+                    par la pharmacie sur WhatsApp.
+                  </p>
+
+                  <button
+                    onClick={confirmOrder}
+                    style={styles.orderButton}
+                  >
+                    ✅ Confirmer via WhatsApp
+                  </button>
+
+                  <button
+                    onClick={() => setCheckout(false)}
+                    style={styles.backButton}
+                  >
+                    Retour au panier
+                  </button>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -363,9 +511,7 @@ export default function ProductsPage() {
             )}
 
             <div style={styles.details}>
-              <span style={styles.tag}>
-                {product.category}
-              </span>
+              <span style={styles.tag}>{product.category}</span>
 
               <h3>{product.name_fr}</h3>
               <h3 dir="rtl">{product.name_ar}</h3>
@@ -392,7 +538,7 @@ export default function ProductsPage() {
               <button
                 onClick={() => {
                   const message =
-                    `Bonjour, je souhaite des informations sur ${product.name_fr} (${product.name_ar}), prix: ${formatPrice(product.price)}.`;
+                    `Bonjour, je souhaite des informations sur ${product.name_fr}, prix: ${formatPrice(product.price)}.`;
 
                   window.open(
                     `https://wa.me/${PHONE}?text=${encodeURIComponent(message)}`,
@@ -413,6 +559,7 @@ export default function ProductsPage() {
         <p>صيدلية بوريش الحبيب</p>
         <p>Sidi Larbi – Sabra – Tlemcen</p>
         <p>Téléphone : 0655221965</p>
+        <p>Livraison dans toute la wilaya de Tlemcen</p>
 
         <a
           href={`https://wa.me/${PHONE}`}
@@ -462,20 +609,19 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     justifyContent: "space-between",
     flexWrap: "wrap",
-    gap: 20,
+    gap: 15,
   },
   brand: {
     display: "flex",
     alignItems: "center",
-    gap: 15,
+    gap: 12,
   },
   logo: {
     color: "#d5b45b",
-    fontSize: 48,
+    fontSize: 45,
   },
   headerActions: {
     display: "flex",
-    alignItems: "center",
     gap: 10,
     flexWrap: "wrap",
   },
@@ -498,14 +644,9 @@ const styles: Record<string, React.CSSProperties> = {
   },
   hero: {
     textAlign: "center",
-    padding: "65px 20px",
+    padding: "55px 20px",
     background: "linear-gradient(130deg,#173c32,#34775d)",
     color: "white",
-  },
-  heroLabel: {
-    color: "#e5c979",
-    letterSpacing: 2,
-    fontSize: 13,
   },
   heroButton: {
     background: "#d5b45b",
@@ -515,12 +656,11 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
     fontWeight: "bold",
     cursor: "pointer",
-    marginTop: 15,
   },
   searchArea: {
     maxWidth: 1100,
     margin: "auto",
-    padding: "25px 15px",
+    padding: 20,
   },
   sectionTitle: {
     textAlign: "center",
@@ -539,31 +679,29 @@ const styles: Record<string, React.CSSProperties> = {
   categories: {
     display: "flex",
     flexWrap: "wrap",
-    gap: 10,
-    marginTop: 18,
+    gap: 9,
+    marginTop: 15,
     justifyContent: "center",
   },
   categoryButton: {
     border: "1px solid #d5b45b",
     background: "white",
     color: "#173c32",
-    padding: "10px 17px",
+    padding: "10px 16px",
     borderRadius: 22,
     cursor: "pointer",
   },
   selected: {
     background: "#173c32",
     color: "white",
-    borderColor: "#173c32",
   },
   cartSection: {
-    maxWidth: 900,
+    maxWidth: 850,
     margin: "15px auto",
     padding: 20,
     background: "white",
-    border: "1px solid #e5e1d5",
     borderRadius: 15,
-    boxShadow: "0 4px 15px #00000010",
+    border: "1px solid #e5e1d5",
   },
   cartHeader: {
     display: "flex",
@@ -571,10 +709,9 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
   },
   closeButton: {
-    background: "#eee",
     border: 0,
-    borderRadius: 8,
     padding: 10,
+    borderRadius: 8,
     cursor: "pointer",
   },
   cartItem: {
@@ -617,10 +754,16 @@ const styles: Record<string, React.CSSProperties> = {
   total: {
     display: "flex",
     justifyContent: "space-between",
-    fontSize: 21,
-    padding: "20px 0",
+    fontSize: 20,
+    padding: "18px 0",
     borderTop: "1px solid #ddd",
     marginTop: 15,
+  },
+  deliveryInfo: {
+    background: "#f1ead7",
+    padding: 13,
+    borderRadius: 8,
+    lineHeight: 1.7,
   },
   orderButton: {
     width: "100%",
@@ -633,9 +776,29 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: "bold",
     cursor: "pointer",
   },
-  clearButton: {
+  form: {
+    marginTop: 20,
+  },
+  label: {
+    display: "block",
+    marginTop: 15,
+    marginBottom: 7,
+    fontWeight: "bold",
+  },
+  formInput: {
+    width: "100%",
+    padding: 13,
+    border: "1px solid #ccc",
+    borderRadius: 8,
+    boxSizing: "border-box",
+    background: "white",
+    color: "#173c32",
+    fontSize: 16,
+  },
+  backButton: {
+    width: "100%",
     marginTop: 10,
-    padding: 10,
+    padding: 12,
     background: "#eee",
     border: 0,
     borderRadius: 8,
@@ -676,7 +839,6 @@ const styles: Record<string, React.CSSProperties> = {
   tag: {
     display: "inline-block",
     background: "#f1ead7",
-    color: "#173c32",
     padding: "6px 11px",
     borderRadius: 15,
     fontSize: 12,
@@ -684,7 +846,7 @@ const styles: Record<string, React.CSSProperties> = {
   price: {
     display: "block",
     color: "#174d35",
-    fontSize: 22,
+    fontSize: 21,
     margin: "15px 0",
   },
   addButton: {
