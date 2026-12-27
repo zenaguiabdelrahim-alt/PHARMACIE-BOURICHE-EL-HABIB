@@ -1,9 +1,8 @@
-
 import Link from "next/link";
 
 const categories = [
   { name: "Beauté", ar: "الجمال", image: "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=800" },
-  { name: "Bébé", ar: "عالم الطفل", image: "https://images.unsplash.com/photo-1604917877934-07d8d248d396?w=800" },
+  { name: "Bébé", ar: "عالم الطفل", image: "https://images.unsplash.com/photo-1519689680058-324335c77eba?w=800" },
   { name: "Hygiène", ar: "النظافة", image: "https://images.unsplash.com/photo-1556228720-195a672e8a03?w=800" },
   { name: "Soins", ar: "العناية", image: "https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?w=800" },
   { name: "Parapharmacie", ar: "شبه صيدلية", image: "https://images.unsplash.com/photo-1607619056574-7b8d3ee536b2?w=800" },
