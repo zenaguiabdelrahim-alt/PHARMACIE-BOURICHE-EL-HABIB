@@ -57,12 +57,16 @@ export default function Admin() {
     }
 
     const { data, error } = await sb
-      .from("produits")
+      .from("products")
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (error) setMsg("Erreur produits: " + error.message);
-    else setProducts((data || []) as Product[]);
+    if (error) {
+      setMsg("Erreur produits: " + error.message);
+    } else {
+      setProducts((data || []) as Product[]);
+      setMsg("");
+    }
 
     setLoading(false);
   }
@@ -138,8 +142,8 @@ export default function Admin() {
       };
 
       const result = edit
-        ? await sb.from("produits").update(payload).eq("id", edit)
-        : await sb.from("produits").insert(payload);
+        ? await sb.from("products").update(payload).eq("id", edit)
+        : await sb.from("products").insert(payload);
 
       if (result.error) throw result.error;
 
@@ -155,6 +159,7 @@ export default function Admin() {
 
   function startEdit(product: Product) {
     setEdit(product.id);
+
     setForm({
       name_ar: product.name_ar || "",
       name_fr: product.name_fr || "",
@@ -164,6 +169,7 @@ export default function Admin() {
       category: product.category || "Parapharmacie",
       image_url: product.image_url || "",
     });
+
     setFile(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -171,10 +177,14 @@ export default function Admin() {
   async function deleteProduct(id: string) {
     if (!confirm("Supprimer ce produit ?")) return;
 
-    const { error } = await sb.from("produits").delete().eq("id", id);
+    const { error } = await sb
+      .from("products")
+      .delete()
+      .eq("id", id);
 
-    if (error) setMsg("Erreur: " + error.message);
-    else {
+    if (error) {
+      setMsg("Erreur: " + error.message);
+    } else {
       setMsg("Produit supprimé.");
       await load();
     }
@@ -182,12 +192,15 @@ export default function Admin() {
 
   async function toggleProduct(product: Product) {
     const { error } = await sb
-      .from("produits")
+      .from("products")
       .update({ active: !product.active })
       .eq("id", product.id);
 
-    if (error) setMsg("Erreur: " + error.message);
-    else await load();
+    if (error) {
+      setMsg("Erreur: " + error.message);
+    } else {
+      await load();
+    }
   }
 
   if (loading) {
@@ -200,8 +213,23 @@ export default function Admin() {
         <form onSubmit={login} style={styles.login}>
           <h1>PHARMACIE BOURICHE EL-HABIB</h1>
           <h2>Administration</h2>
-          <input name="email" type="email" placeholder="Email" required style={styles.input} />
-          <input name="password" type="password" placeholder="Mot de passe" required style={styles.input} />
+
+          <input
+            name="email"
+            type="email"
+            placeholder="Email"
+            required
+            style={styles.input}
+          />
+
+          <input
+            name="password"
+            type="password"
+            placeholder="Mot de passe"
+            required
+            style={styles.input}
+          />
+
           <button style={styles.primary}>Se connecter</button>
           <p>{msg}</p>
         </form>
@@ -213,7 +241,9 @@ export default function Admin() {
     return (
       <main style={styles.center}>
         <h2>Accès non autorisé</h2>
-        <button style={styles.primary} onClick={logout}>Déconnexion</button>
+        <button style={styles.primary} onClick={logout}>
+          Déconnexion
+        </button>
       </main>
     );
   }
@@ -225,7 +255,10 @@ export default function Admin() {
           <h1>PHARMACIE BOURICHE EL-HABIB</h1>
           <p>Administration - {user.email}</p>
         </div>
-        <button style={styles.danger} onClick={logout}>Déconnexion</button>
+
+        <button style={styles.danger} onClick={logout}>
+          Déconnexion
+        </button>
       </header>
 
       {msg && <p style={styles.message}>{msg}</p>}
@@ -235,22 +268,52 @@ export default function Admin() {
 
         <form onSubmit={saveProduct}>
           <label>Nom en arabe</label>
-          <input value={form.name_ar} onChange={(e) => changeField("name_ar", e.target.value)} required style={styles.input} />
+          <input
+            value={form.name_ar}
+            onChange={(e) => changeField("name_ar", e.target.value)}
+            required
+            style={styles.input}
+          />
 
           <label>Nom en français</label>
-          <input value={form.name_fr} onChange={(e) => changeField("name_fr", e.target.value)} required style={styles.input} />
+          <input
+            value={form.name_fr}
+            onChange={(e) => changeField("name_fr", e.target.value)}
+            required
+            style={styles.input}
+          />
 
           <label>Description arabe</label>
-          <textarea value={form.description_ar} onChange={(e) => changeField("description_ar", e.target.value)} style={styles.input} />
+          <textarea
+            value={form.description_ar}
+            onChange={(e) => changeField("description_ar", e.target.value)}
+            style={styles.input}
+          />
 
           <label>Description française</label>
-          <textarea value={form.description_fr} onChange={(e) => changeField("description_fr", e.target.value)} style={styles.input} />
+          <textarea
+            value={form.description_fr}
+            onChange={(e) => changeField("description_fr", e.target.value)}
+            style={styles.input}
+          />
 
           <label>Prix (DA)</label>
-          <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => changeField("price", e.target.value)} required style={styles.input} />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={form.price}
+            onChange={(e) => changeField("price", e.target.value)}
+            required
+            style={styles.input}
+          />
 
           <label>Catégorie</label>
-          <select value={form.category} onChange={(e) => changeField("category", e.target.value)} style={styles.input}>
+          <select
+            value={form.category}
+            onChange={(e) => changeField("category", e.target.value)}
+            style={styles.input}
+          >
             <option>Parapharmacie</option>
             <option>Hygiène</option>
             <option>Beauté</option>
@@ -260,10 +323,19 @@ export default function Admin() {
           </select>
 
           <label>Image du produit</label>
-          <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} style={styles.input} />
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(e) => setFile(e.target.files?.[0] || null)}
+            style={styles.input}
+          />
 
           {form.image_url && (
-            <img src={form.image_url} alt="Produit" style={{ width: 120, height: 120, objectFit: "contain" }} />
+            <img
+              src={form.image_url}
+              alt="Produit"
+              style={{ width: 120, height: 120, objectFit: "contain" }}
+            />
           )}
 
           <button style={styles.primary} type="submit">
@@ -271,11 +343,15 @@ export default function Admin() {
           </button>
 
           {edit && (
-            <button type="button" style={styles.secondary} onClick={() => {
-              setEdit(null);
-              setForm(empty);
-              setFile(null);
-            }}>
+            <button
+              type="button"
+              style={styles.secondary}
+              onClick={() => {
+                setEdit(null);
+                setForm(empty);
+                setFile(null);
+              }}
+            >
               Annuler
             </button>
           )}
@@ -288,7 +364,11 @@ export default function Admin() {
         {products.map((product) => (
           <article key={product.id} style={styles.product}>
             {product.image_url && (
-              <img src={product.image_url} alt={product.name_fr} style={styles.productImage} />
+              <img
+                src={product.image_url}
+                alt={product.name_fr}
+                style={styles.productImage}
+              />
             )}
 
             <div style={{ flex: 1 }}>
@@ -299,11 +379,26 @@ export default function Admin() {
             </div>
 
             <div style={styles.actions}>
-              <button style={styles.secondary} onClick={() => startEdit(product)}>Modifier</button>
-              <button style={styles.secondary} onClick={() => toggleProduct(product)}>
+              <button
+                style={styles.secondary}
+                onClick={() => startEdit(product)}
+              >
+                Modifier
+              </button>
+
+              <button
+                style={styles.secondary}
+                onClick={() => toggleProduct(product)}
+              >
                 {product.active ? "Désactiver" : "Activer"}
               </button>
-              <button style={styles.danger} onClick={() => deleteProduct(product.id)}>Supprimer</button>
+
+              <button
+                style={styles.danger}
+                onClick={() => deleteProduct(product.id)}
+              >
+                Supprimer
+              </button>
             </div>
           </article>
         ))}
