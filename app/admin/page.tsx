@@ -33,13 +33,11 @@ export default function Admin() {
 
   const [user, setUser] = useState<any>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [orders, setOrders] = useState<any[]>([]);
   const [form, setForm] = useState<any>(empty);
   const [edit, setEdit] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState("products");
 
   useEffect(() => {
     load();
@@ -54,41 +52,29 @@ export default function Admin() {
 
     if (!currentUser || currentUser.email?.toLowerCase() !== ADMIN) {
       setProducts([]);
-      setOrders([]);
       setLoading(false);
       return;
     }
 
-    const { data: p, error: pe } = await sb
-      .from("products")
+    const { data, error } = await sb
+      .from("produits")
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (pe) setMsg("Erreur produits: " + pe.message);
-    else setProducts((p || []) as Product[]);
-
-    const { data: o, error: oe } = await sb
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (oe) setMsg("Erreur commandes: " + oe.message);
-    else setOrders(o || []);
+    if (error) setMsg("Erreur produits: " + error.message);
+    else setProducts((data || []) as Product[]);
 
     setLoading(false);
   }
 
   async function login(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    const email = String(formData.get("email") || "");
-    const password = String(formData.get("password") || "");
 
-    setMsg("Connexion...");
+    const formData = new FormData(e.currentTarget);
 
     const { error } = await sb.auth.signInWithPassword({
-      email,
-      password,
+      email: String(formData.get("email") || ""),
+      password: String(formData.get("password") || ""),
     });
 
     if (error) {
@@ -103,7 +89,6 @@ export default function Admin() {
     await sb.auth.signOut();
     setUser(null);
     setProducts([]);
-    setOrders([]);
   }
 
   function changeField(name: string, value: string) {
@@ -134,6 +119,11 @@ export default function Admin() {
     setMsg("Enregistrement...");
 
     try {
+      if (!form.name_ar || !form.name_fr || form.price === "") {
+        setMsg("Remplissez les champs obligatoires.");
+        return;
+      }
+
       const image_url = await uploadImage();
 
       const payload = {
@@ -147,14 +137,9 @@ export default function Admin() {
         active: true,
       };
 
-      if (!payload.name_ar || !payload.name_fr || !payload.price) {
-        setMsg("Remplissez les champs obligatoires.");
-        return;
-      }
-
       const result = edit
-        ? await sb.from("products").update(payload).eq("id", edit)
-        : await sb.from("products").insert(payload);
+        ? await sb.from("produits").update(payload).eq("id", edit)
+        : await sb.from("produits").insert(payload);
 
       if (result.error) throw result.error;
 
@@ -186,7 +171,7 @@ export default function Admin() {
   async function deleteProduct(id: string) {
     if (!confirm("Supprimer ce produit ?")) return;
 
-    const { error } = await sb.from("products").delete().eq("id", id);
+    const { error } = await sb.from("produits").delete().eq("id", id);
 
     if (error) setMsg("Erreur: " + error.message);
     else {
@@ -197,25 +182,12 @@ export default function Admin() {
 
   async function toggleProduct(product: Product) {
     const { error } = await sb
-      .from("products")
+      .from("produits")
       .update({ active: !product.active })
       .eq("id", product.id);
 
     if (error) setMsg("Erreur: " + error.message);
     else await load();
-  }
-
-  async function updateOrder(id: string, status: string) {
-    const { error } = await sb
-      .from("orders")
-      .update({ status })
-      .eq("id", id);
-
-    if (error) setMsg("Erreur: " + error.message);
-    else {
-      setMsg("Commande mise à jour.");
-      await load();
-    }
   }
 
   if (loading) {
@@ -228,20 +200,8 @@ export default function Admin() {
         <form onSubmit={login} style={styles.login}>
           <h1>PHARMACIE BOURICHE EL-HABIB</h1>
           <h2>Administration</h2>
-          <input
-            name="email"
-            type="email"
-            placeholder="Email"
-            required
-            style={styles.input}
-          />
-          <input
-            name="password"
-            type="password"
-            placeholder="Mot de passe"
-            required
-            style={styles.input}
-          />
+          <input name="email" type="email" placeholder="Email" required style={styles.input} />
+          <input name="password" type="password" placeholder="Mot de passe" required style={styles.input} />
           <button style={styles.primary}>Se connecter</button>
           <p>{msg}</p>
         </form>
@@ -268,182 +228,86 @@ export default function Admin() {
         <button style={styles.danger} onClick={logout}>Déconnexion</button>
       </header>
 
-      <nav style={styles.nav}>
-        <button style={styles.navButton} onClick={() => setTab("products")}>
-          Produits
-        </button>
-        <button style={styles.navButton} onClick={() => setTab("orders")}>
-          Commandes ({orders.length})
-        </button>
-      </nav>
-
       {msg && <p style={styles.message}>{msg}</p>}
 
-      {tab === "products" && (
-        <>
-          <section style={styles.card}>
-            <h2>{edit ? "Modifier le produit" : "Ajouter un produit"}</h2>
+      <section style={styles.card}>
+        <h2>{edit ? "Modifier le produit" : "Ajouter un produit"}</h2>
 
-            <form onSubmit={saveProduct}>
-              <label>Nom en arabe</label>
-              <input
-                value={form.name_ar}
-                onChange={(e) => changeField("name_ar", e.target.value)}
-                required
-                style={styles.input}
-              />
+        <form onSubmit={saveProduct}>
+          <label>Nom en arabe</label>
+          <input value={form.name_ar} onChange={(e) => changeField("name_ar", e.target.value)} required style={styles.input} />
 
-              <label>Nom en français</label>
-              <input
-                value={form.name_fr}
-                onChange={(e) => changeField("name_fr", e.target.value)}
-                required
-                style={styles.input}
-              />
+          <label>Nom en français</label>
+          <input value={form.name_fr} onChange={(e) => changeField("name_fr", e.target.value)} required style={styles.input} />
 
-              <label>Description arabe</label>
-              <textarea
-                value={form.description_ar}
-                onChange={(e) => changeField("description_ar", e.target.value)}
-                style={styles.input}
-              />
+          <label>Description arabe</label>
+          <textarea value={form.description_ar} onChange={(e) => changeField("description_ar", e.target.value)} style={styles.input} />
 
-              <label>Description française</label>
-              <textarea
-                value={form.description_fr}
-                onChange={(e) => changeField("description_fr", e.target.value)}
-                style={styles.input}
-              />
+          <label>Description française</label>
+          <textarea value={form.description_fr} onChange={(e) => changeField("description_fr", e.target.value)} style={styles.input} />
 
-              <label>Prix (DA)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.price}
-                onChange={(e) => changeField("price", e.target.value)}
-                required
-                style={styles.input}
-              />
+          <label>Prix (DA)</label>
+          <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => changeField("price", e.target.value)} required style={styles.input} />
 
-              <label>Catégorie</label>
-              <select
-                value={form.category}
-                onChange={(e) => changeField("category", e.target.value)}
-                style={styles.input}
-              >
-                <option>Parapharmacie</option>
-                <option>Hygiène</option>
-                <option>Beauté</option>
-                <option>Bébé</option>
-                <option>Soins</option>
-                <option>Autres</option>
-              </select>
+          <label>Catégorie</label>
+          <select value={form.category} onChange={(e) => changeField("category", e.target.value)} style={styles.input}>
+            <option>Parapharmacie</option>
+            <option>Hygiène</option>
+            <option>Beauté</option>
+            <option>Bébé</option>
+            <option>Soins</option>
+            <option>Autres</option>
+          </select>
 
-              <label>Image du produit</label>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                style={styles.input}
-              />
+          <label>Image du produit</label>
+          <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} style={styles.input} />
 
-              {form.image_url && (
-                <img
-                  src={form.image_url}
-                  alt="Produit"
-                  style={{ width: 120, height: 120, objectFit: "contain" }}
-                />
-              )}
+          {form.image_url && (
+            <img src={form.image_url} alt="Produit" style={{ width: 120, height: 120, objectFit: "contain" }} />
+          )}
 
-              <button style={styles.primary} type="submit">
-                {edit ? "Enregistrer les modifications" : "Ajouter le produit"}
+          <button style={styles.primary} type="submit">
+            {edit ? "Enregistrer les modifications" : "Ajouter le produit"}
+          </button>
+
+          {edit && (
+            <button type="button" style={styles.secondary} onClick={() => {
+              setEdit(null);
+              setForm(empty);
+              setFile(null);
+            }}>
+              Annuler
+            </button>
+          )}
+        </form>
+      </section>
+
+      <section style={styles.card}>
+        <h2>Liste des produits ({products.length})</h2>
+
+        {products.map((product) => (
+          <article key={product.id} style={styles.product}>
+            {product.image_url && (
+              <img src={product.image_url} alt={product.name_fr} style={styles.productImage} />
+            )}
+
+            <div style={{ flex: 1 }}>
+              <strong>{product.name_fr}</strong>
+              <p>{product.name_ar}</p>
+              <p>{product.price} DA</p>
+              <p>{product.active ? "Actif" : "Désactivé"}</p>
+            </div>
+
+            <div style={styles.actions}>
+              <button style={styles.secondary} onClick={() => startEdit(product)}>Modifier</button>
+              <button style={styles.secondary} onClick={() => toggleProduct(product)}>
+                {product.active ? "Désactiver" : "Activer"}
               </button>
-
-              {edit && (
-                <button
-                  type="button"
-                  style={styles.secondary}
-                  onClick={() => {
-                    setEdit(null);
-                    setForm(empty);
-                    setFile(null);
-                  }}
-                >
-                  Annuler
-                </button>
-              )}
-            </form>
-          </section>
-
-          <section style={styles.card}>
-            <h2>Liste des produits ({products.length})</h2>
-
-            {products.map((product) => (
-              <article key={product.id} style={styles.product}>
-                {product.image_url && (
-                  <img
-                    src={product.image_url}
-                    alt={product.name_fr}
-                    style={styles.productImage}
-                  />
-                )}
-
-                <div style={{ flex: 1 }}>
-                  <strong>{product.name_fr}</strong>
-                  <p>{product.name_ar}</p>
-                  <p>{product.price} DA</p>
-                  <p>{product.active ? "Actif" : "Désactivé"}</p>
-                </div>
-
-                <div style={styles.actions}>
-                  <button style={styles.secondary} onClick={() => startEdit(product)}>
-                    Modifier
-                  </button>
-                  <button style={styles.secondary} onClick={() => toggleProduct(product)}>
-                    {product.active ? "Désactiver" : "Activer"}
-                  </button>
-                  <button style={styles.danger} onClick={() => deleteProduct(product.id)}>
-                    Supprimer
-                  </button>
-                </div>
-              </article>
-            ))}
-          </section>
-        </>
-      )}
-
-      {tab === "orders" && (
-        <section style={styles.card}>
-          <h2>Commandes ({orders.length})</h2>
-
-          {orders.length === 0 && <p>Aucune commande.</p>}
-
-          {orders.map((order) => (
-            <article key={order.id} style={styles.product}>
-              <div style={{ flex: 1 }}>
-                <strong>Commande #{order.id}</strong>
-                <p>Client: {order.customer_name || order.name || "—"}</p>
-                <p>Téléphone: {order.phone || "—"}</p>
-                <p>Adresse: {order.address || "—"}</p>
-                <p>Total: {order.total || order.total_price || "—"} DA</p>
-                <p>Statut: {order.status || "En attente"}</p>
-                <select
-                  value={order.status || "pending"}
-                  onChange={(e) => updateOrder(order.id, e.target.value)}
-                  style={styles.input}
-                >
-                  <option value="pending">En attente</option>
-                  <option value="confirmed">Confirmée</option>
-                  <option value="shipped">Expédiée</option>
-                  <option value="delivered">Livrée</option>
-                  <option value="cancelled">Annulée</option>
-                </select>
-              </div>
-            </article>
-          ))}
-        </section>
-      )}
+              <button style={styles.danger} onClick={() => deleteProduct(product.id)}>Supprimer</button>
+            </div>
+          </article>
+        ))}
+      </section>
     </main>
   );
 }
@@ -474,20 +338,6 @@ const styles: Record<string, React.CSSProperties> = {
     color: "white",
     padding: 20,
     borderRadius: 12,
-  },
-  nav: {
-    display: "flex",
-    gap: 10,
-    margin: "20px 0",
-    flexWrap: "wrap",
-  },
-  navButton: {
-    padding: "12px 20px",
-    background: "#d6b45a",
-    border: 0,
-    borderRadius: 8,
-    cursor: "pointer",
-    fontWeight: "bold",
   },
   card: {
     background: "white",
